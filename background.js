@@ -81,7 +81,13 @@ function countBookmarks(nodes) {
 function flattenBookmarkUrls(nodes) {
   const bookmarks = [];
 
-  function traverse(nodeList) {
+  function traverse(nodeList, depth = 0) {
+    // Prevent infinite recursion (though Chrome shouldn't have cycles)
+    if (depth > 100) {
+      console.warn("Bookmark tree depth exceeded 100 levels, stopping traversal");
+      return;
+    }
+
     for (const node of nodeList) {
       if (node.url) {
         bookmarks.push({
@@ -93,7 +99,7 @@ function flattenBookmarkUrls(nodes) {
       }
 
       if (node.children) {
-        traverse(node.children);
+        traverse(node.children, depth + 1);
       }
     }
   }
@@ -155,6 +161,23 @@ function findDuplicateBookmarks(tree) {
 
   groups.sort((a, b) => b.copies.length - a.copies.length);
   return groups;
+}
+
+function searchBookmarks(tree, query) {
+  try {
+    const bookmarks = flattenBookmarkUrls(tree);
+    const lowerQuery = query.toLowerCase();
+    
+    return bookmarks
+      .filter(bookmark => 
+        bookmark.title.toLowerCase().includes(lowerQuery) ||
+        bookmark.url.toLowerCase().includes(lowerQuery)
+      )
+      .slice(0, 50); // Limit results to 50
+  } catch (error) {
+    console.error("Error searching bookmarks:", error);
+    throw new Error("Failed to search bookmarks: " + error.message);
+  }
 }
 
 function deleteBookmarkById(id) {
@@ -564,5 +587,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message?.type === "search-bookmarks") {
+    getBookmarkTree()
+      .then((tree) => sendResponse({ ok: true, payload: searchBookmarks(tree, message.query) }))
+      .catch((error) => sendResponse({ ok: false, error: error.message }));
+    return true;
+  }
+
   return false;
+});
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name === 'keepAlive') {
+    // Keep the port alive to prevent service worker termination
+    port.onMessage.addListener(() => {
+      // Handle any messages if needed
+    });
+  }
 });

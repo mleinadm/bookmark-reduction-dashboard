@@ -29,7 +29,18 @@ const findDuplicatesButton = document.getElementById("find-duplicates-button");
 const duplicatesBadgeEl = document.getElementById("duplicates-badge");
 const duplicatesListEl = document.getElementById("duplicates-list");
 const duplicatesNoneEl = document.getElementById("duplicates-none");
+const searchInput = document.getElementById("search-input");
+const searchResultsEl = document.getElementById("search-results");
+const searchEmptyEl = document.getElementById("search-empty");
 let currentSuggestedBookmark = null;
+let keepAlivePort = null;
+
+function keepServiceWorkerAlive() {
+  keepAlivePort = chrome.runtime.connect({ name: 'keepAlive' });
+  keepAlivePort.onDisconnect.addListener(() => {
+    keepAlivePort = null;
+  });
+}
 
 function getStorage(keys) {
   return new Promise((resolve, reject) => {
@@ -45,13 +56,21 @@ function getStorage(keys) {
   });
 }
 
-function sendMessage(message, retriesLeft = 3) {
+function sendMessage(message, retriesLeft = 3, timeoutMs = 10000) {
   return new Promise((resolve, reject) => {
     const attempt = (remaining) => {
+      const timeoutId = setTimeout(() => {
+        reject(new Error("Request timed out"));
+      }, timeoutMs);
+
       chrome.runtime.sendMessage(message, (response) => {
+        clearTimeout(timeoutId);
         const error = chrome.runtime.lastError;
         if (error) {
-          if (remaining > 0 && error.message.includes("Receiving end does not exist")) {
+          if (remaining > 0 && (
+            error.message.includes("Receiving end does not exist") ||
+            error.message.includes("message port closed")
+          )) {
             setTimeout(() => attempt(remaining - 1), 300);
             return;
           }
@@ -780,6 +799,62 @@ function renderDuplicates(groups) {
   }
 }
 
+function renderSearchResults(bookmarks) {
+  searchResultsEl.innerHTML = "";
+
+  if (bookmarks.length === 0) {
+    searchEmptyEl.style.display = "block";
+    return;
+  }
+
+  searchEmptyEl.style.display = "none";
+
+  for (const bookmark of bookmarks) {
+    const resultEl = document.createElement("div");
+    resultEl.className = "search-result";
+    resultEl.dataset.url = bookmark.url;
+
+    const iconEl = document.createElement("img");
+    iconEl.className = "search-result-icon";
+    iconEl.src = "icons/icon16.png";
+    iconEl.alt = "";
+
+    const contentEl = document.createElement("div");
+    contentEl.className = "search-result-content";
+
+    const titleEl = document.createElement("div");
+    titleEl.className = "search-result-title";
+    titleEl.textContent = bookmark.title;
+
+    const urlEl = document.createElement("div");
+    urlEl.className = "search-result-url";
+    urlEl.textContent = bookmark.url;
+
+    contentEl.appendChild(titleEl);
+    contentEl.appendChild(urlEl);
+    resultEl.appendChild(iconEl);
+    resultEl.appendChild(contentEl);
+    searchResultsEl.appendChild(resultEl);
+  }
+}
+
+async function searchBookmarks(query) {
+  if (!query.trim()) {
+    searchResultsEl.innerHTML = "";
+    searchEmptyEl.style.display = "none";
+    return;
+  }
+
+  try {
+    const bookmarks = await sendMessage({ type: "search-bookmarks", query: query.trim() }, 3, 15000); // 15 second timeout
+    renderSearchResults(bookmarks);
+  } catch (error) {
+    console.error("Search error:", error);
+    searchResultsEl.innerHTML = `<div class="duplicate-none">Search failed: ${error.message}</div>`;
+    searchEmptyEl.style.display = "none";
+  }
+}
+
 findDuplicatesButton.addEventListener("click", async () => {
   duplicatesListEl.innerHTML = "";
   duplicatesNoneEl.style.display = "none";
@@ -818,6 +893,25 @@ duplicatesListEl.addEventListener("click", async (event) => {
   }
 });
 
+searchInput.addEventListener("input", (event) => {
+  const query = event.target.value;
+  // Debounce search to avoid too many requests
+  clearTimeout(searchInput.searchTimeout);
+  searchInput.searchTimeout = setTimeout(() => {
+    searchBookmarks(query);
+  }, 300);
+});
+
+searchResultsEl.addEventListener("click", (event) => {
+  const resultEl = event.target.closest(".search-result");
+  if (!resultEl) return;
+
+  const url = resultEl.dataset.url;
+  if (url) {
+    chrome.tabs.create({ url });
+  }
+});
+
 chrome.bookmarks.onCreated.addListener(refreshStats);
 chrome.bookmarks.onRemoved.addListener(refreshStats);
 chrome.bookmarks.onChanged.addListener(refreshStats);
@@ -832,3 +926,4 @@ window.addEventListener("resize", () => {
 });
 
 refreshStats();
+keepServiceWorkerAlive();
