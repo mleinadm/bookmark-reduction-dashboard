@@ -163,23 +163,6 @@ function findDuplicateBookmarks(tree) {
   return groups;
 }
 
-function searchBookmarks(tree, query) {
-  try {
-    const bookmarks = flattenBookmarkUrls(tree);
-    const lowerQuery = query.toLowerCase();
-    
-    return bookmarks
-      .filter(bookmark => 
-        bookmark.title.toLowerCase().includes(lowerQuery) ||
-        bookmark.url.toLowerCase().includes(lowerQuery)
-      )
-      .slice(0, 50); // Limit results to 50
-  } catch (error) {
-    console.error("Error searching bookmarks:", error);
-    throw new Error("Failed to search bookmarks: " + error.message);
-  }
-}
-
 function deleteBookmarkById(id) {
   return new Promise((resolve, reject) => {
     chrome.bookmarks.remove(id, () => {
@@ -583,13 +566,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     deleteBookmarkById(message.id)
       .then(() => getBookmarkTree())
       .then((tree) => sendResponse({ ok: true, payload: findDuplicateBookmarks(tree) }))
-      .catch((error) => sendResponse({ ok: false, error: error.message }));
-    return true;
-  }
-
-  if (message?.type === "search-bookmarks") {
-    getBookmarkTree()
-      .then((tree) => sendResponse({ ok: true, payload: searchBookmarks(tree, message.query) }))
       .catch((error) => sendResponse({ ok: false, error: error.message }));
     return true;
   }

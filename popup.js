@@ -846,11 +846,24 @@ async function searchBookmarks(query) {
   }
 
   try {
-    const bookmarks = await sendMessage({ type: "search-bookmarks", query: query.trim() }, 3, 15000); // 15 second timeout
+    const bookmarks = await new Promise((resolve, reject) => {
+      chrome.bookmarks.search(query.trim(), (results) => {
+        const error = chrome.runtime.lastError;
+        if (error) {
+          reject(new Error(error.message));
+          return;
+        }
+
+        resolve(results.filter((bookmark) => bookmark.url).slice(0, 50));
+      });
+    });
     renderSearchResults(bookmarks);
   } catch (error) {
     console.error("Search error:", error);
-    searchResultsEl.innerHTML = `<div class="duplicate-none">Search failed: ${error.message}</div>`;
+    const errorEl = document.createElement("div");
+    errorEl.className = "duplicate-none";
+    errorEl.textContent = `Search failed: ${error.message}`;
+    searchResultsEl.replaceChildren(errorEl);
     searchEmptyEl.style.display = "none";
   }
 }

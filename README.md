@@ -45,6 +45,10 @@ The **Find Duplicate Bookmarks** button scans your full bookmark tree and groups
 - The folder path of every copy
 - A **Delete** button per copy that removes it immediately and refreshes the list
 
+### Bookmark Search
+
+Search bookmark titles and URLs from the popup. Results are limited to 50 bookmarks.
+
 ### Workday Alerts
 
 Monitors three 3-hour blocks each weekday:
